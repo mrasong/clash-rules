@@ -1,0 +1,77 @@
+name: Sync & Convert Clash Rules to MRS
+
+on:
+  schedule:
+    # 每天北京时间 08:15 触发（错开 UTC 整点高峰）
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone upstream release branch
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --branch release https://github.com/Loyalsoldier/clash-rules.git upstream
+
+      - name: Install latest Mihomo
+        run: |
+          set -euo pipefail
+          DOWNLOAD_URL=$(curl -fsSL https://api.github.com/repos/MetaCubeX/mihomo/releases/latest \
+            | jq -r '.assets[] | select(.name | test("^mihomo-linux-amd64-v[0-9].*\\.gz$")) | .browser_download_url' \
+            | head -n 1)
+          test -n "$DOWNLOAD_URL"
+          curl -fsSL "$DOWNLOAD_URL" -o mihomo.gz
+          gunzip mihomo.gz
+          chmod +x mihomo
+          sudo mv mihomo /usr/local/bin/mihomo
+          mihomo -v
+
+      - name: Convert rulesets to MRS
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp upstream/*.txt dist/
+
+          DOMAIN_RULES=(
+            direct proxy reject private
+            apple icloud google
+            gfw greatfire tld-not-cn
+          )
+
+          IPCIDR_RULES=(
+            cncidr lancidr telegramcidr
+          )
+
+          for name in "${DOMAIN_RULES[@]}"; do
+            if [[ -f "dist/${name}.txt" ]]; then
+              mihomo convert-ruleset domain yaml "dist/${name}.txt" "dist/${name}.mrs"
+            fi
+          done
+
+          for name in "${IPCIDR_RULES[@]}"; do
+            if [[ -f "dist/${name}.txt" ]]; then
+              mihomo convert-ruleset ipcidr yaml "dist/${name}.txt" "dist/${name}.mrs"
+            fi
+          done
+
+          ls -lh dist/
+
+      - name: Force push orphan release branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd dist
+          git init
+          git checkout --orphan release
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "Sync & convert rules ($(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M CST'))"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f origin release
