@@ -2,8 +2,8 @@ name: Sync & Convert Clash Rules to MRS
 
 on:
   schedule:
-    # 每天北京时间 08:15 触发（错开 UTC 整点高峰）
-    - cron: "15 0 * * *"
+    # 每天北京时间 07:37 触发（UTC 23:37，避开 UTC 0 点高峰和整刻钟）
+    - cron: "37 23 * * *"
   workflow_dispatch:
 
 permissions:
